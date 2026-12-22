@@ -536,8 +536,10 @@ class Type(object):
         ft = self.filetype_file.lower()
         if "squashfs filesystem" in ft:
             return True
-        else:
-            return False
+        # A FAT12 disk image is reported as a boot sector by libmagic.
+        if "boot sector" in ft and "fat (12 bit)" in ft:
+            return True
+        return False
 
     @property
     def is_media(self):

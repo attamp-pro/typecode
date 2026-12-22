@@ -8,6 +8,7 @@
 #
 
 import os
+import struct
 from unittest import mock
 from unittest.case import expectedFailure
 from unittest.case import skipIf
@@ -505,3 +506,46 @@ class TestContentTypeComplex(FileBasedTesting):
         with mock.patch("typecode.contenttype.io.open", side_effect=KeyboardInterrupt):
             with pytest.raises(KeyboardInterrupt):
                 get_text_file_start(test_file)
+
+
+def test_fat12_disk_image(tmp_path):
+    # A minimal 1.44 MB FAT12 floppy image, with a BIOS parameter block,
+    # boot signature, and both file allocation tables initialized.
+    path = tmp_path / "floppy.img"
+    image = bytearray(1474560)
+    image[:3] = b"\xeb\x3c\x90"
+    image[3:11] = b"MSDOS5.0"
+    struct.pack_into(
+        "<HBHBHHBHHHII", image, 11, 512, 1, 1, 2, 224, 2880, 0xF0, 9, 18, 2, 0, 0
+    )
+    image[36:62] = (
+        b"\x00\x00\x29" + struct.pack("<I", 0x12345678) + b"NO NAME    " + b"FAT12   "
+    )
+    image[510:512] = b"\x55\xaa"
+    for offset in (512, 512 * 10):
+        image[offset:offset + 3] = b"\xf0\xff\xff"
+    path.write_bytes(image)
+
+    detected = get_type(str(path))
+    assert detected.is_filesystem
+    assert not detected.is_media
+
+
+def test_empty_img_not_filesystem(tmp_path):
+    path = tmp_path / "empty.img"
+    path.touch()
+    assert not get_type(str(path)).is_filesystem
+
+
+
+def test_graphic_img_not_filesystem(tmp_path):
+    import base64
+
+    path = tmp_path / "graphic.img"
+    path.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lE"
+        "QVR42mP8/x8AAwMCAO+jV2sAAAAASUVORK5CYII="
+    ))
+    detected = get_type(str(path))
+    assert detected.is_media
+    assert not detected.is_filesystem
